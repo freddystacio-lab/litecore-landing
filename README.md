@@ -1,98 +1,67 @@
-# vinext-starter
+# LiteCore — landing comercial
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Sitio público que presenta LiteCore y recoge contactos comerciales. Es un proyecto independiente del producto: el código de LiteCore/VetLite vive en `~/projects/verificacion-litecore-20260909`, y el brief de esta landing está en el `docs/LITECORE_LANDING_BRIEF.md` de ese repositorio.
 
-## Prerequisites
+## Qué hace
 
-- Node.js `>=22.13.0`
+- Una página (`app/landing.tsx`) con el contenido comercial, un formulario de contacto y un aviso de preferencias de privacidad.
+- `POST /api/leads` (`app/api/leads/route.ts`): guarda en la tabla `leads` de D1 el nombre, el negocio, el email, el teléfono opcional, el mensaje y el canal.
+- `POST /api/events` (`app/api/events/route.ts`): guarda eventos de analítica (páginas, clics, tiempo) en `analytics_events`. El navegador solo los envía si el visitante acepta en el aviso de privacidad.
 
-## Quick Start
+## Stack
+
+- [vinext](https://github.com/cloudflare/vinext) 0.0.50: la API de Next.js 16 sobre Vite 8, compilada para Cloudflare Workers (`worker/index.ts`).
+- React 19, Tailwind CSS 4.
+- Base de datos D1 (SQLite) con Drizzle ORM. El esquema está en `db/schema.ts` y las migraciones en `drizzle/`.
+- Hosting declarado en `.openai/hosting.json` (OpenAI Sites, enlace D1 `DB`). Venía de la plantilla "site-creator-vinext-starter"; sus notas originales están en [docs/VINEXT_STARTER_NOTES.md](docs/VINEXT_STARTER_NOTES.md).
+
+## Carpetas
+
+| Ruta | Contenido |
+| --- | --- |
+| `app/` | Página, layout, estilos y rutas de API |
+| `db/`, `drizzle/` | Esquema Drizzle y migraciones SQL |
+| `worker/` | Entrada del Worker de Cloudflare |
+| `build/` | Plugin de Vite de la plantilla Sites |
+| `examples/d1/` | Ejemplo de la plantilla; no lo usa la landing |
+| `public/` | Favicon, imagen OG e iconos |
+| `tests/` | Prueba de la plantilla (obsoleta; ver Limitaciones) |
+
+## Requisitos
+
+- WSL con Node 22 (fijado en `.node-version`; `package.json` exige `>=22.13.0`).
+- No hace falta ningún `.env` para compilar. `vite.config.ts` simula los enlaces D1 en local.
+
+## Comandos
 
 ```bash
-npm install
-npm run dev
-npm run build
+npm ci          # instalar dependencias desde el lockfile
+npm run dev     # servidor de desarrollo
+npm run build   # compilar a dist/
+npm run lint    # ESLint
+npm test        # compila y ejecuta tests/rendered-html.test.mjs
 ```
 
-This starter does not use `wrangler.jsonc`.
+Verificación de tipos (no es un script del proyecto): `npx tsc --noEmit`.
 
-## Included Shape
+## Estado de las verificaciones (2026-10-20)
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+| Comando | Resultado |
+| --- | --- |
+| `npm ci` | OK (515 paquetes) |
+| `npm run build` | OK |
+| `npm run lint` | FALLA: 1 error `react-hooks/set-state-in-effect` en `app/landing.tsx:47` |
+| `npx tsc --noEmit` | FALLA: faltan los tipos de Workers (`cloudflare:workers`, `Fetcher`, `D1Database`) |
+| `npm test` | FALLA: las 2 pruebas son de la plantilla y buscan una pantalla de carga que ya no existe; además Node no puede importar `cloudflare:` |
+| `npm audit --omit=dev` | 6 vulnerabilidades: 1 crítica (`next` 16.2.6, se corrige en 16.4.2), 4 altas, 1 moderada |
 
-## Workspace Auth Headers
+## Limitaciones conocidas
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+- La prueba de `tests/` es la de la plantilla y no prueba la landing actual.
+- `next` tiene una vulnerabilidad crítica conocida. Actualizarlo es un cambio de dependencias que requiere revisión.
+- `/api/leads` guarda datos personales sin límite de envíos, sin protección anti-spam y sin política de retención. El servidor tampoco exige el consentimiento de analítica: solo lo respeta el navegador.
+- No hay remoto ni despliegue configurado desde este repositorio. El destino (OpenAI Sites o la cuenta propia de Cloudflare) está por decidir.
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
+## Para continuar con una IA
 
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+Lee [AGENTS.md](AGENTS.md) y luego [docs/SESSION_HANDOFF.md](docs/SESSION_HANDOFF.md) para el estado más reciente.
