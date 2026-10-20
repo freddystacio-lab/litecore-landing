@@ -2,7 +2,7 @@
 
 ## Instantánea — 2026-10-20 (segunda sesión del día)
 
-- Objetivo: corregir los fallos que se encontraron al mover el proyecto a WSL. Trabajo en la rama `fix/landing-quality-and-security`, partiendo de `main` = `370fbc4`.
+- Objetivo: corregir los fallos que se encontraron al mover el proyecto a WSL. Se hizo en la rama `fix/landing-quality-and-security`, partiendo de `main` = `370fbc4`, y se integró en `main` (`f12c03a`) por fast-forward. Sin push: el repositorio no tiene un remoto real.
 - Dependencias:
   - `next` y `eslint-config-next` pasaron de 16.2.6 a 16.4.2, y `npm audit fix` resolvió las vulnerabilidades indirectas.
   - Se agregó `@cloudflare/workers-types` 4.20260702.1 (paquete oficial de Cloudflare, solo tipos; la 5.x no es compatible con `wrangler` 4.92).
@@ -27,10 +27,9 @@
 
 ## Siguiente paso
 
-1. Revisar e integrar `fix/landing-quality-and-security` en `main` (requiere autorización).
-2. Decidir la política de retención de `leads` y `analytics_events`, y el texto de privacidad del formulario.
-3. Decidir el hosting (OpenAI Sites o Cloudflare propio) y si se crea un remoto privado en GitHub.
-4. Pendiente opcional: un comando para aplicar las migraciones en el D1 local de desarrollo; actualizar `vinext` a 1.x en un cambio aparte.
+1. Decidir la política de retención de `leads` y `analytics_events`, y el texto de privacidad del formulario.
+2. Decidir el hosting (OpenAI Sites o Cloudflare propio) y si se crea un remoto privado en GitHub.
+3. Pendiente opcional: un comando para aplicar las migraciones en el D1 local de desarrollo; actualizar `vinext` a 1.x en un cambio aparte.
 
 ## Al cerrar la próxima sesión
 
