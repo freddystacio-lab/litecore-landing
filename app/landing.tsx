@@ -1,8 +1,39 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 type Consent = "pending" | "accepted" | "rejected";
+
+const CONSENT_KEY = "litecore-analytics-consent";
+const consentListeners = new Set<() => void>();
+
+function readConsent(): Consent {
+  try {
+    const saved = localStorage.getItem(CONSENT_KEY);
+    return saved === "accepted" || saved === "rejected" ? saved : "pending";
+  } catch { return "pending"; }
+}
+
+function subscribeConsent(onChange: () => void) {
+  consentListeners.add(onChange);
+  addEventListener("storage", onChange);
+  return () => { consentListeners.delete(onChange); removeEventListener("storage", onChange); };
+}
+
+function saveConsent(value: Exclude<Consent, "pending">) {
+  try { localStorage.setItem(CONSENT_KEY, value); } catch { /* Storage blocked: the banner will ask again next visit. */ }
+  consentListeners.forEach((notify) => notify());
+}
+
+function sessionIdFor(ref: { current: string }) {
+  if (!ref.current) {
+    try {
+      ref.current = sessionStorage.getItem("litecore-session") || crypto.randomUUID();
+      sessionStorage.setItem("litecore-session", ref.current);
+    } catch { ref.current = crypto.randomUUID(); }
+  }
+  return ref.current;
+}
 
 const modules = [
   ["01", "Clientes e historial", "La información importante deja de vivir en conversaciones sueltas."],
@@ -27,25 +58,21 @@ function devicePayload() {
 }
 
 export function Landing() {
-  const [consent, setConsent] = useState<Consent>("pending");
+  // Server render and hydration start as "pending"; the stored choice applies right after.
+  const storedConsent = useSyncExternalStore(subscribeConsent, readConsent, (): Consent => "pending");
+  const [reviewing, setReviewing] = useState(false);
+  const consent: Consent = reviewing ? "pending" : storedConsent;
   const [status, setStatus] = useState("");
   const sentDepths = useRef(new Set<number>());
   const sessionId = useRef("");
+  const formStartedAt = useRef(0);
 
   const track = async (event: string, data: Record<string, unknown> = {}) => {
     if (consent !== "accepted") return;
     try {
-      await fetch("/api/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ event, sessionId: sessionId.current, path: location.pathname, data }) });
+      await fetch("/api/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ event, sessionId: sessionIdFor(sessionId), path: location.pathname, consent: "accepted", data }) });
     } catch { /* Analytics never blocks the experience. */ }
   };
-
-  useEffect(() => {
-    const saved = localStorage.getItem("litecore-analytics-consent") as Consent | null;
-    const next = saved === "accepted" || saved === "rejected" ? saved : "pending";
-    sessionId.current = sessionStorage.getItem("litecore-session") || crypto.randomUUID();
-    sessionStorage.setItem("litecore-session", sessionId.current);
-    setConsent(next);
-  }, []);
 
   useEffect(() => {
     if (consent !== "accepted") return;
@@ -55,7 +82,7 @@ export function Landing() {
       const depth = Math.min(100, Math.round(((scrollY + innerHeight) / document.documentElement.scrollHeight) * 100));
       [25, 50, 75, 90].forEach((mark) => { if (depth >= mark && !sentDepths.current.has(mark)) { sentDepths.current.add(mark); track("scroll_depth", { percent: mark }); } });
     };
-    const onHide = () => navigator.sendBeacon("/api/events", new Blob([JSON.stringify({ event: "time_on_page", sessionId: sessionId.current, path: location.pathname, data: { seconds: Math.round((Date.now() - started) / 1000) } })], { type: "application/json" }));
+    const onHide = () => navigator.sendBeacon("/api/events", new Blob([JSON.stringify({ event: "time_on_page", sessionId: sessionIdFor(sessionId), path: location.pathname, consent: "accepted", data: { seconds: Math.round((Date.now() - started) / 1000) } })], { type: "application/json" }));
     addEventListener("scroll", onScroll, { passive: true });
     addEventListener("pagehide", onHide);
     return () => { removeEventListener("scroll", onScroll); removeEventListener("pagehide", onHide); };
@@ -63,18 +90,25 @@ export function Landing() {
   }, [consent]);
 
   function chooseConsent(value: Exclude<Consent, "pending">) {
-    localStorage.setItem("litecore-analytics-consent", value);
-    setConsent(value);
+    saveConsent(value);
+    setReviewing(false);
+  }
+
+  function formStarted() {
+    if (!formStartedAt.current) formStartedAt.current = Date.now();
+    track("form_started");
   }
 
   async function submitLead(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setStatus("Enviando…");
     const form = e.currentTarget;
-    const payload = Object.fromEntries(new FormData(form));
+    const fields: Record<string, FormDataEntryValue> = Object.fromEntries(new FormData(form));
+    const payload = { ...fields, elapsedMs: formStartedAt.current ? Date.now() - formStartedAt.current : 0 };
     const response = await fetch("/api/leads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-    if (response.ok) { setStatus("Listo. Te contactaremos para coordinar una demo."); form.reset(); track("lead_submitted", { channel: payload.channel }); }
-    else setStatus("No pudimos enviar el mensaje. Inténtalo nuevamente.");
+    if (response.ok) { setStatus("Listo. Te contactaremos para coordinar una demo."); form.reset(); formStartedAt.current = 0; track("lead_submitted", { channel: fields.channel }); }
+    else if (response.status === 429) setStatus("Recibimos varios mensajes seguidos. Inténtalo de nuevo en unos minutos.");
+    else setStatus("No pudimos enviar el mensaje. Revisa los datos e inténtalo nuevamente.");
   }
 
   return <main>
@@ -113,10 +147,10 @@ export function Landing() {
     <section className="trust" id="confianza"><div className="trust-proof"><p>09:42</p><h3>Carolina actualizó<br/>“Vacuna séxtuple”</h3><div><span>Stock anterior</span><del>12 unidades</del><span>Stock actual</span><b>11 unidades</b></div><small>Motivo: aplicado en atención #0284</small></div><div className="trust-copy"><p className="eyebrow">CONFIANZA QUE SE PUEDE REVISAR</p><h2>No solo guarda datos.<br/><em>Guarda contexto.</em></h2><p>Saber qué cambió, quién lo hizo y por qué reduce errores y evita depender de una sola persona.</p><div className="trust-list"><p><b>Roles y permisos</b><span>Protege las acciones sensibles.</span></p><p><b>Historial visible</b><span>Sigue cada atención y documento.</span></p><p><b>Movimientos trazables</b><span>El stock no cambia sin explicación.</span></p></div></div></section>
 
     <section className="contact" id="contacto"><div><p className="eyebrow">CONVERSEMOS SIN COMPROMISO</p><h2>Muéstranos cómo trabajas hoy.</h2><p>Te mostramos cómo LiteCore podría ordenar tu operación, sin venderte funciones que no necesitas.</p><div className="socials"><a href="https://wa.me/?text=Hola%2C%20quiero%20conocer%20LiteCore" target="_blank" rel="noreferrer" onClick={() => track("social_click", { network: "whatsapp" })}>WhatsApp ↗</a><a href="https://www.instagram.com/" target="_blank" rel="noreferrer" onClick={() => track("social_click", { network: "instagram" })}>Instagram ↗</a><a href="https://www.facebook.com/" target="_blank" rel="noreferrer" onClick={() => track("social_click", { network: "facebook" })}>Facebook ↗</a></div></div>
-      <form onSubmit={submitLead} onFocus={() => track("form_started")}><label>Tu nombre<input name="name" required maxLength={80} placeholder="¿Cómo te llamas?" /></label><label>Negocio o rubro<input name="business" required maxLength={100} placeholder="Ej. veterinaria, salón, tienda…" /></label><div className="form-row"><label>Email<input name="email" type="email" required maxLength={120} placeholder="tu@email.com" /></label><label>Teléfono <small>opcional</small><input name="phone" maxLength={30} placeholder="+56…" /></label></div><label>¿Qué te gustaría ordenar primero?<textarea name="message" required maxLength={1000} rows={4} placeholder="Cuéntanos brevemente…" /></label><label>Prefiero que me contacten por<select name="channel"><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="phone">Teléfono</option></select></label><button className="button" type="submit">Pedir una demo <b>↗</b></button><p className="form-note">Usaremos estos datos únicamente para responder tu consulta.</p><p className="form-status" aria-live="polite">{status}</p></form>
+      <form onSubmit={submitLead} onFocus={formStarted}><div className="form-trap" aria-hidden="true"><label>Sitio web<input name="website" tabIndex={-1} autoComplete="off" /></label></div><label>Tu nombre<input name="name" required maxLength={80} placeholder="¿Cómo te llamas?" /></label><label>Negocio o rubro<input name="business" required maxLength={100} placeholder="Ej. veterinaria, salón, tienda…" /></label><div className="form-row"><label>Email<input name="email" type="email" required maxLength={120} placeholder="tu@email.com" /></label><label>Teléfono <small>opcional</small><input name="phone" maxLength={30} placeholder="+56…" /></label></div><label>¿Qué te gustaría ordenar primero?<textarea name="message" required maxLength={1000} rows={4} placeholder="Cuéntanos brevemente…" /></label><label>Prefiero que me contacten por<select name="channel"><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="phone">Teléfono</option></select></label><button className="button" type="submit">Pedir una demo <b>↗</b></button><p className="form-note">Usaremos estos datos únicamente para responder tu consulta.</p><p className="form-status" aria-live="polite">{status}</p></form>
     </section>
 
-    <footer><a className="brand" href="#inicio"><span>LC</span> LiteCore</a><p>Software simple para negocios reales.</p><button onClick={() => setConsent("pending")}>Privacidad y preferencias</button><span>© 2026 LiteCore</span></footer>
+    <footer><a className="brand" href="#inicio"><span>LC</span> LiteCore</a><p>Software simple para negocios reales.</p><button onClick={() => setReviewing(true)}>Privacidad y preferencias</button><span>© 2026 LiteCore</span></footer>
 
     {consent === "pending" && <div className="consent" role="dialog" aria-label="Preferencias de privacidad"><div><b>Tu visita, bajo tus reglas.</b><p>Con tu permiso medimos páginas vistas, clics, tiempo, profundidad de lectura y datos generales del dispositivo como idioma, zona horaria y tamaño aproximado de pantalla. No usamos huella digital ni guardamos tu IP en analítica.</p></div><div className="consent-actions"><button onClick={() => chooseConsent("rejected")}>Solo lo necesario</button><button className="button" onClick={() => chooseConsent("accepted")}>Aceptar medición</button></div></div>}
   </main>;

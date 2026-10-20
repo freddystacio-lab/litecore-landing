@@ -1,14 +1,26 @@
 import { NextResponse } from "next/server";
+import { and, count, eq, gt } from "drizzle-orm";
 import { leads } from "../../../db/schema";
 import { getDb } from "../../../db";
+import { WINDOW_MS, checkLead, isThrottled } from "./validate";
 
-const clean = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 export async function POST(request: Request) {
+  let body: unknown;
+  try { body = await request.json(); } catch { return NextResponse.json({ ok: false }, { status: 400 }); }
+
+  const check = checkLead(body);
+  // Bots get the same answer as a real submission so they do not retry with variations; nothing is stored.
+  if (check.kind === "spam") return NextResponse.json({ ok: true });
+  if (check.kind === "invalid") return NextResponse.json({ ok: false, field: check.field }, { status: 400 });
+
   try {
-    const b = await request.json() as Record<string, unknown>;
-    const value = { name: clean(b.name,80), business: clean(b.business,100), email: clean(b.email,120), phone: clean(b.phone,30) || null, message: clean(b.message,1000), channel: clean(b.channel,20), createdAt: new Date() };
-    if (!value.name || !value.business || !value.email.includes("@") || !value.message) return NextResponse.json({ ok:false }, { status:400 });
-    await getDb().insert(leads).values(value);
-    return NextResponse.json({ ok:true });
-  } catch { return NextResponse.json({ ok:false }, { status:400 }); }
+    const db = getDb();
+    const since = new Date(Date.now() - WINDOW_MS);
+    const [forEmail] = await db.select({ n: count() }).from(leads).where(and(eq(leads.email, check.value.email), gt(leads.createdAt, since)));
+    const [overall] = await db.select({ n: count() }).from(leads).where(gt(leads.createdAt, since));
+    if (isThrottled(forEmail?.n ?? 0, overall?.n ?? 0)) return NextResponse.json({ ok: false }, { status: 429 });
+
+    await db.insert(leads).values({ ...check.value, createdAt: new Date() });
+    return NextResponse.json({ ok: true });
+  } catch { return NextResponse.json({ ok: false }, { status: 500 }); }
 }

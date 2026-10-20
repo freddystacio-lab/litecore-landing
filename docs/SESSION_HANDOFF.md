@@ -1,26 +1,36 @@
 # Session handoff — LiteCore landing
 
-## Instantánea — 2026-10-20
+## Instantánea — 2026-10-20 (segunda sesión del día)
 
-- Objetivo: sacar la landing de la copia antigua de LiteCore (`C:\Users\jorge\Documents\Codex\2026-05-28\hola-codex-soy-freddy-gusto-te\landing`) y convertirla en un proyecto propio en WSL.
-- Se clonó con `git clone` a `~/projects/litecore-landing`, conservando el único commit (`e606ac2`, 2026-07-15, autor `Codex`). El contenido es idéntico al original: 0 archivos distintos ignorando fin de línea, y el original solo tenía cambios de fin de línea. El remoto `windows-original` apunta a la carpeta de origen, que no se modificó.
-- Cambios de esta sesión: `README.md` nuevo (el de la plantilla pasó a `docs/VINEXT_STARTER_NOTES.md`), `AGENTS.md`, este handoff, `.node-version` (22) y `*.tsbuildinfo` en `.gitignore`. No se cambió código, dependencias ni esquema.
-- `litecore-site.tar.gz` (compilación antigua de `dist/`, 69 archivos) se dejó fuera: se queda en la carpeta original y está en el respaldo `Protected_Backups_2026-08-27`.
+- Objetivo: corregir los fallos que se encontraron al mover el proyecto a WSL. Trabajo en la rama `fix/landing-quality-and-security`, partiendo de `main` = `370fbc4`.
+- Dependencias:
+  - `next` y `eslint-config-next` pasaron de 16.2.6 a 16.4.2, y `npm audit fix` resolvió las vulnerabilidades indirectas.
+  - Se agregó `@cloudflare/workers-types` 4.20260702.1 (paquete oficial de Cloudflare, solo tipos; la 5.x no es compatible con `wrangler` 4.92).
+  - `vinext` sigue en 0.0.50.
+- Tipos: `cloudflare-env.d.ts` declara el enlace `DB`; nuevo script `npm run typecheck`.
+- Lint: el consentimiento de `app/landing.tsx` usa `useSyncExternalStore` sobre `localStorage`, en vez de un `setState` dentro de un efecto. El botón "Privacidad y preferencias" sigue reabriendo el aviso.
+- Seguridad de las APIs (reglas en `app/api/leads/validate.ts`):
+  - `/api/leads` valida el email, el teléfono y el canal.
+  - Filtra bots con un campo trampa `website` y un tiempo mínimo de 2 s; al bot le responde `ok` sin guardar nada.
+  - Limita a 3 contactos por email y 30 en total cada 10 minutos (`429`).
+  - Los errores del servidor ahora responden `500`, no `400`.
+  - `/api/events` exige `consent: "accepted"` y un nombre de evento válido.
+- Pruebas: se reemplazó la prueba obsoleta de la plantilla por `tests/validate.test.mjs` y `tests/worker.test.mjs`. Este último carga el Worker compilado con un sustituto de `cloudflare:workers` y un D1 falso (`tests/support/`).
 
 ## Verificaciones (2026-10-20, Node 22.23.3)
 
-- `npm ci` → OK.
-- `npm run build` → OK.
-- `npm run lint` → FALLA: `react-hooks/set-state-in-effect` en `app/landing.tsx:47`.
-- `npx tsc --noEmit` → FALLA: faltan los tipos de Cloudflare Workers.
-- `npm test` → FALLA: la prueba es de la plantilla y quedó obsoleta (busca `app/_sites-preview/`); además no puede importar `cloudflare:` desde Node.
-- `npm audit --omit=dev` → 1 crítica (`next` 16.2.6 → 16.4.2), 4 altas, 1 moderada.
+- `npm run lint` → OK. `npm run typecheck` → OK.
+- `npm test` → build OK y 13/13 pruebas OK.
+- `npm audit --omit=dev` → 0 vulnerabilidades. `npm audit` completo → quedan avisos solo en herramientas de desarrollo, que exigen `--force` con cambios incompatibles.
+- Navegador (`npm run dev`, escritorio y 375 px): sin errores de la página, sin desplazamiento horizontal y el campo trampa oculto. Aceptar, rechazar y reabrir el aviso funciona; rechazado, no sale ningún evento.
+- `/api/events` respondió `500` en local porque la base D1 de desarrollo no tiene tablas (no se aplican las migraciones en local). No es un fallo del código; el camino con base de datos está cubierto por las pruebas con D1 falso.
 
 ## Siguiente paso
 
-1. Decidir el destino de hosting (OpenAI Sites, como declara `.openai/hosting.json`, o la cuenta propia de Cloudflare) y si se crea un remoto privado en GitHub.
-2. Corregir en una rama `fix/…`: el error de lint, los tipos de Workers, reemplazar la prueba obsoleta y actualizar `next` (cambio de dependencias: requiere autorización).
-3. Antes de recibir contactos reales: límite de envíos y anti-spam en `/api/leads`, política de retención y texto de privacidad para el formulario.
+1. Revisar e integrar `fix/landing-quality-and-security` en `main` (requiere autorización).
+2. Decidir la política de retención de `leads` y `analytics_events`, y el texto de privacidad del formulario.
+3. Decidir el hosting (OpenAI Sites o Cloudflare propio) y si se crea un remoto privado en GitHub.
+4. Pendiente opcional: un comando para aplicar las migraciones en el D1 local de desarrollo; actualizar `vinext` a 1.x en un cambio aparte.
 
 ## Al cerrar la próxima sesión
 
