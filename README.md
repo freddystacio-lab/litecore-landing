@@ -70,3 +70,12 @@ En `npm run dev` la base D1 local empieza vacía: las migraciones de `drizzle/` 
 ## Para continuar con una IA
 
 Lee [AGENTS.md](AGENTS.md) y luego [docs/SESSION_HANDOFF.md](docs/SESSION_HANDOFF.md) para el estado más reciente.
+
+## Cómo se desarrolló este proyecto
+
+Flujo **asistido por IA con especificación previa**: las reglas duraderas están en
+[`AGENTS.md`](AGENTS.md) y el estado de cada sesión en
+[`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md).
+
+**Mi rol:** definir las reglas de negocio de leads y analítica (anti-spam, límite de
+envíos, consentimiento), revisar cada cambio y validar las pruebas antes de aprobarlos.
