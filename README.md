@@ -11,6 +11,18 @@ Sitio público que presenta LiteCore y recoge contactos comerciales. Es un proye
   - **Límite de envíos:** como máximo 3 contactos por email y 30 en total cada 10 minutos; si se supera, responde `429`.
 - `POST /api/events` (`app/api/events/route.ts`): guarda eventos de analítica (páginas, clics, tiempo) en `analytics_events`. El navegador solo los envía si el visitante acepta en el aviso de privacidad, y el servidor rechaza cualquier evento que no traiga `consent: "accepted"`.
 
+## Capturas
+
+Portada en **escritorio** (1280 × 800): navegación, propuesta de valor y la vista previa del producto.
+
+![Portada de LiteCore en escritorio](docs/screenshots/landing-desktop.png)
+
+La misma portada en el **teléfono** (390 × 844):
+
+![Portada de LiteCore en el teléfono](docs/screenshots/landing-mobile.png)
+
+La captura se toma con el aviso de medición ya aceptado, para que no tape el contenido.
+
 ## Stack
 
 - [vinext](https://github.com/cloudflare/vinext) 0.0.50: la API de Next.js 16 sobre Vite 8, compilada para Cloudflare Workers (`worker/index.ts`).
